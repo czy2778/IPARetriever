@@ -53,6 +53,14 @@ final class RetrieveViewModel: ObservableObject {
         errorMessage = nil
     }
 
+    func selectByBundleId(_ bundleId: String, name: String, version: String) {
+        selectedApp = AppStoreApp(trackId: "", trackName: name, bundleId: bundleId,
+                                  version: version, sellerName: "", artworkUrl: "",
+                                  country: country, trackViewUrl: "")
+        query = bundleId
+        errorMessage = nil
+    }
+
     func startRetrieve() async {
         guard let app = selectedApp else { return }
         guard !settings.hasToken else {
@@ -69,7 +77,7 @@ final class RetrieveViewModel: ObservableObject {
         let id = String(UUID().uuidString.prefix(8).uppercased())
         let req = IPARequest(
             id: id,
-            query: app.trackId,
+            query: app.trackId.isEmpty ? app.bundleId : app.trackId,
             country: country.lowercased(),
             ipaUrl: directURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : directURL.trimmingCharacters(in: .whitespacesAndNewlines),
             createdAt: ISO8601DateFormatter().string(from: Date())

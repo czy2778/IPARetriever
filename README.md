@@ -1,6 +1,6 @@
 # IPARetriever · iOS App Store IPA 提取器
 
-原生 iOS App（SwiftUI）：搜索 App Store 应用，提交给自有 GitHub Actions（macOS runner）获取**官方签名 IPA**，校验后发布到 Release，App 下载并可直接分享到「文件」。
+原生 iOS App（SwiftUI）：列出本机已安装 App，支持把已装 App 导出为 IPA；对受 iOS 沙盒限制的 App，可通过自有 GitHub Actions 获取 App Store 官方签名 IPA，并产出可全能签重签的 App 本体 IPA。
 
 ## 功能
 
@@ -81,3 +81,10 @@ open IPARetriever.xcodeproj
 - `scripts/fetch_ipa.py` 只接受包含 `Payload/*.app/Info.plist` 的真实 zip 包，输出 SHA-256 与从包内读取的 Bundle ID / 版本。
 - 工作流需要 `permissions: contents: write` 才能把结果 JSON 提交回仓库并创建 Release。
 - 若未配置 `APPLE_COOKIES` 且未填直链，工作流会返回明确错误提示，不会伪造结果。
+
+## 本机 App 提取与全能签
+
+- 「本机 App」页通过 `LSApplicationWorkspace` 枚举已安装 App，显示图标、Bundle ID、版本。
+- **越狱 / 可读取 Bundle 目录环境**：直接把目标 App 的 `.app` 打包成 `Payload/*.app` 的标准 `.ipa`，可交给全能签重签安装。
+- **非越狱 iOS 沙盒**：系统禁止读取其它 App 的 Bundle 目录，无法在本机直接拼装 IPA；此时「云端提取」会把 Bundle ID 提交到 GitHub Actions 获取 App Store 官方签名 IPA。
+- **App 本体**：`build-ios.yml` 使用 ad-hoc 手动签名（`CODE_SIGN_IDENTITY="-"`，无 Team ID），产出的 `IPARetriever.ipa` 可直接用全能签重签。

@@ -6,15 +6,18 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            RetrieveView().tabItem {
-                Label("提取 IPA", systemImage: "arrow.down.circle.dotted")
+            InstalledAppsView().tabItem {
+                Label("本机 App", systemImage: "apps.iphone")
             }.tag(0)
+            RetrieveView().tabItem {
+                Label("App Store", systemImage: "arrow.down.circle.dotted")
+            }.tag(1)
             HistoryView().tabItem {
                 Label("历史记录", systemImage: "clock.arrow.circlepath")
-            }.tag(1)
+            }.tag(2)
             SettingsView().tabItem {
                 Label("设置", systemImage: "gearshape")
-            }.tag(2)
+            }.tag(3)
         }
         .tint(.blue)
     }
