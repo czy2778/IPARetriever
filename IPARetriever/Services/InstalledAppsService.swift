@@ -108,21 +108,27 @@ final class LocalIPAPacker {
     }
 }
 
-/// 使用系统 zip 命令打包（越狱环境常见 /usr/bin/zip）；降级为 Process 调用 zip
+/// 越狱环境下调用系统 /usr/bin/zip 打包（iOS 无 Process 类，使用 posix_spawn）
 enum SSZipArchiveCompat {
     static func createZip(at dest: URL, from payloadDir: URL, progress: ((Double) -> Void)?) -> Bool {
         let zipPaths = ["/usr/bin/zip", "/var/jb/usr/bin/zip", "/bin/zip"]
         guard let zip = zipPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return false }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: zip)
-        p.currentDirectoryURL = payloadDir.deletingLastPathComponent()
-        p.arguments = ["-q", "-r", dest.path, "Payload"]
-        do {
-            try p.run()
-            p.waitUntilExit()
-            progress?(1)
-            return p.terminationStatus == 0
-        } catch { return false }
+        let argv: [String] = [zip, "-q", "-r", dest.path, "Payload"]
+        var cArgs = argv.map { strdup($0)! } + [nil]
+        var pid: pid_t = 0
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        var fileActions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&fileActions)
+        defer { posix_spawn_file_actions_destroy(&fileActions) }
+        let rc = posix_spawn(&pid, zip, &fileActions, &attr, &cArgs, environ)
+        for i in 0..<argv.count { free(cArgs[i]) }
+        guard rc == 0 else { return false }
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+        progress?(1)
+        return status == 0
     }
 }
 
