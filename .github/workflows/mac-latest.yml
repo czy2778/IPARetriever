@@ -1,8 +1,0 @@
-name: Mac Latest Probe
-on:
-  workflow_dispatch:
-jobs:
-  probe:
-    runs-on: macos-latest
-    steps:
-      - run: echo "MAC LATEST OK $(sw_vers -productVersion)"
