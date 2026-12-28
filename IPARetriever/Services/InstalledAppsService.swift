@@ -108,12 +108,12 @@ final class LocalIPAPacker {
     }
 }
 
-/// 使用系统 libcompression / zip 命令打包（越狱环境常见 /usr/bin/zip）；降级为 Process 调用 zip
+/// 使用系统 zip 命令打包（越狱环境常见 /usr/bin/zip）；降级为 Process 调用 zip
 enum SSZipArchiveCompat {
     static func createZip(at dest: URL, from payloadDir: URL, progress: ((Double) -> Void)?) -> Bool {
         let zipPaths = ["/usr/bin/zip", "/var/jb/usr/bin/zip", "/bin/zip"]
         guard let zip = zipPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return false }
-        let p = Process()
+        let p = Foundation.Process()
         p.executableURL = URL(fileURLWithPath: zip)
         p.currentDirectoryURL = payloadDir.deletingLastPathComponent()
         p.arguments = ["-q", "-r", dest.path, "Payload"]

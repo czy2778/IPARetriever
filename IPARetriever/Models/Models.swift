@@ -1,6 +1,6 @@
 import Foundation
 
-struct AppSettings: ObservableObject {
+final class AppSettings: ObservableObject {
     @Published var owner: String
     @Published var repo: String
     @Published var branch: String

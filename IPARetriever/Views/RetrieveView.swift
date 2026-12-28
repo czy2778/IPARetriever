@@ -44,7 +44,7 @@ struct RetrieveView: View {
 
                 if let chosen = vm.selectedApp {
                     Section {
-                        AppRow(app: chosen, selected: true)
+                        AppRow(app: chosen, selected: true, action: {})
                         HStack {
                             Text("地区")
                             Spacer()

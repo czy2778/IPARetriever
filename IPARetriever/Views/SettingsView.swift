@@ -5,27 +5,31 @@ struct SettingsView: View {
     @EnvironmentObject var settings: AppSettings
     @State private var status: String?
     @State private var isChecking = false
+    @State private var owner: String = ""
+    @State private var repo: String = ""
+    @State private var branch: String = ""
+    @State private var token: String = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("GitHub 仓库") {
                     LabeledContent("Owner") {
-                        TextField("czy2778", text: $settings.owner).multilineTextAlignment(.trailing)
+                        TextField("czy2778", text: $owner).multilineTextAlignment(.trailing)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     LabeledContent("Repo") {
-                        TextField("ipa", text: $settings.repo).multilineTextAlignment(.trailing)
+                        TextField("ipa", text: $repo).multilineTextAlignment(.trailing)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     LabeledContent("分支") {
-                        TextField("main", text: $settings.branch).multilineTextAlignment(.trailing)
+                        TextField("main", text: $branch).multilineTextAlignment(.trailing)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                 }
 
                 Section {
-                    SecureField("ghp_...", text: $settings.token)
+                    SecureField("ghp_...", text: $token)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Text("需要 repo 与 workflow 权限的 Personal Access Token，仅保存在本机 UserDefaults，用于提交请求与读取结果。")
                         .font(.caption).foregroundStyle(.secondary)
@@ -42,27 +46,45 @@ struct SettingsView: View {
                 }
 
                 Section("外观") {
-                    Toggle("强制深色模式", isOn: $settings.forceDark)
+                    Toggle("强制深色模式", isOn: Binding(
+                        get: { settings.forceDark },
+                        set: { settings.forceDark = $0; settings.save() }))
                 }
 
                 Section {
                     NavigationLink("配置 Apple 下载凭据 / 常见问题") { GuideView() }
-                    Link("打开 GitHub 仓库", destination: URL(string: "https://github.com/\(settings.owner)/\(settings.repo)")!)
+                    Link("打开 GitHub 仓库", destination: URL(string: "https://github.com/\(owner.isEmpty ? settings.owner : owner)/\(repo.isEmpty ? settings.repo : repo)")!)
                 }
 
                 Section {
-                    Button("保存设置") { settings.save(); status = "✓ 已保存" }
-                        .frame(maxWidth: .infinity)
+                    Button("保存设置") {
+                        settings.owner = owner
+                        settings.repo = repo
+                        settings.branch = branch
+                        settings.token = token
+                        settings.save()
+                        status = "✓ 已保存"
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
             .navigationTitle("设置")
-            .onDisappear { settings.save() }
+            .onAppear {
+                owner = settings.owner
+                repo = settings.repo
+                branch = settings.branch
+                token = settings.token
+            }
         }
     }
 
     private func verify() async {
         isChecking = true; status = nil
         defer { isChecking = false }
+        settings.owner = owner
+        settings.repo = repo
+        settings.branch = branch
+        settings.token = token
         settings.save()
         do {
             let name = try await GitHubService(settings: settings).verifyRepo()

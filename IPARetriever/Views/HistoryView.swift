@@ -30,7 +30,12 @@ struct HistoryView: View {
                     }
                 }
                 if filtered.isEmpty && !vm.isLoading {
-                    ContentUnavailableView("暂无记录", systemImage: "tray", description: Text("提取完成的 IPA 会显示在这里"))
+                    VStack(spacing: 8) {
+                        Image(systemName: "tray").font(.largeTitle).foregroundStyle(.secondary)
+                        Text("暂无记录").font(.headline)
+                        Text("提取完成的 IPA 会显示在这里").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 32)
                 }
             }
             .searchable(text: $search, prompt: "搜索应用名或 Bundle ID")
