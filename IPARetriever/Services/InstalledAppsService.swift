@@ -113,7 +113,7 @@ enum SSZipArchiveCompat {
     static func createZip(at dest: URL, from payloadDir: URL, progress: ((Double) -> Void)?) -> Bool {
         let zipPaths = ["/usr/bin/zip", "/var/jb/usr/bin/zip", "/bin/zip"]
         guard let zip = zipPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return false }
-        let p = Foundation.Process()
+        let p = Process()
         p.executableURL = URL(fileURLWithPath: zip)
         p.currentDirectoryURL = payloadDir.deletingLastPathComponent()
         p.arguments = ["-q", "-r", dest.path, "Payload"]
