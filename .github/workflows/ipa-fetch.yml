@@ -17,12 +17,6 @@ on:
         description: 'Optional direct signed IPA URL (overrides Apple session download)'
         required: false
         default: ''
-  push:
-    paths:
-      - 'ipa-requests/cells/*.json'
-    branches:
-      - main
-      - master
 
 permissions:
   contents: write
