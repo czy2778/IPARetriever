@@ -62,10 +62,9 @@ jobs:
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           echo "$PROVISIONING_PROFILE" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/profile.mobileprovision"
 
-      - name: Build archive
+      - name: Build unsigned .app payload
         env:
           TEAM_ID: ${{ inputs.team_id || secrets.APPLE_TEAM_ID }}
-          SIGNING_METHOD: ${{ inputs.signing_method || 'ad-hoc' }}
         run: |
           set -euo pipefail
           EXTRA=""
@@ -74,39 +73,22 @@ jobs:
             -scheme IPARetriever \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/IPARetriever.xcarchive" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="-" \
-            DEVELOPMENT_TEAM="" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
             $EXTRA \
-            archive
+            build
 
-      - name: Export IPA
-        env:
-          SIGNING_METHOD: ${{ inputs.signing_method || 'ad-hoc' }}
+      - name: Assemble resignable IPA
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>${SIGNING_METHOD}</string>
-            <key>signingStyle</key><string>manual</string>
-            <key>signingCertificate</key><string>-</string>
-            <key>teamID</key><string></string>
-            <key>stripSwiftSymbols</key><true/>
-            <key>compileBitcode</key><false/>
-          </dict>
-          </plist>
-          EOF
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/IPARetriever.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -exportPath "$RUNNER_TEMP/export"
-
-      - name: Rename IPA
-        run: cp "$RUNNER_TEMP/export/"*.ipa IPARetriever.ipa
+          APP_PATH=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" | head -1)
+          [ -n "$APP_PATH" ] || { echo "no .app produced"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -q -r "$RUNNER_TEMP/IPARetriever.ipa" Payload
+          cp "$RUNNER_TEMP/IPARetriever.ipa" "$GITHUB_WORKSPACE/IPARetriever.ipa"
 
       - name: Release app IPA
         uses: softprops/action-gh-release@v2
