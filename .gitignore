@@ -1,0 +1,11 @@
+.DS_Store
+*.xcuserstate
+xcuserdata/
+DerivedData/
+*.xcarchive
+apple-cookies.txt
+metadata.json
+request.json
+result.json
+output/
+.ipa_build/

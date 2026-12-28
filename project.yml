@@ -1,0 +1,42 @@
+name: IPARetriever
+options:
+  bundleIdPrefix: top.iparetriever
+  deploymentTarget:
+    iOS: '16.0'
+  xcodeVersion: '15.4'
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: top.iparetriever.app
+    MARKETING_VERSION: '1.0.0'
+    CURRENT_PROJECT_VERSION: '1'
+    SWIFT_VERSION: '5.0'
+    TARGETED_DEVICE_FAMILY: '1,2'
+    IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
+  configs:
+    debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    release:
+      SWIFT_COMPILATION_MODE: wholemodule
+targets:
+  IPARetriever:
+    type: application
+    platform: iOS
+    sources:
+      - path: IPARetriever
+    settings:
+      base:
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: true
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        GENERATE_INFOPLIST_FILE: true
+        CODE_SIGN_ENTITLEMENTS: IPARetriever/IPARetriever.entitlements
+schemes:
+  IPARetriever:
+    build:
+      targets:
+        IPARetriever: all
+    archive:
+      archiveMethod: app-store

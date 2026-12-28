@@ -1,0 +1,213 @@
+name: Retrieve App Store IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: 'Request ID (hex)'
+        required: true
+      query:
+        description: 'App Store track ID, bundle ID, name, or direct IPA URL'
+        required: true
+      country:
+        description: 'App Store country code'
+        required: false
+        default: 'cn'
+      ipa_url:
+        description: 'Optional direct signed IPA URL (overrides Apple session download)'
+        required: false
+        default: ''
+  push:
+    paths:
+      - 'ipa-requests/cells/*.json'
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipa-${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Prepare request context
+        id: req
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, json, os, sys, time
+          out = {}
+          if os.environ.get("INPUT_REQUEST_ID"):
+              out = {
+                  "id": os.environ["INPUT_REQUEST_ID"].strip(),
+                  "query": os.environ["INPUT_QUERY"].strip(),
+                  "country": (os.environ.get("INPUT_COUNTRY") or "cn").strip().lower(),
+                  "ipaUrl": (os.environ.get("INPUT_IPA_URL") or "").strip(),
+                  "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              }
+          else:
+              files = sorted(glob.glob("ipa-requests/cells/*.json"), key=os.path.getmtime, reverse=True)
+              if not files:
+                  print("No request cell found", file=sys.stderr)
+                  sys.exit(1)
+              out = json.load(open(files[-1], encoding="utf-8"))
+              out.setdefault("id", os.path.basename(files[-1])[:-5])
+              out.setdefault("country", "cn")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write("id=" + out["id"] + "\n")
+              f.write("query=" + out["query"].replace("\n", " ") + "\n")
+              f.write("country=" + out["country"] + "\n")
+              f.write("ipa_url=" + out.get("ipaUrl", "").replace("\n", " ") + "\n")
+          with open("request.json", "w", encoding="utf-8") as f:
+              json.dump(out, f, ensure_ascii=False)
+          PY
+        env:
+          INPUT_REQUEST_ID: ${{ inputs.request_id }}
+          INPUT_QUERY: ${{ inputs.query }}
+          INPUT_COUNTRY: ${{ inputs.country }}
+          INPUT_IPA_URL: ${{ inputs.ipa_url }}
+
+      - name: Resolve App Store metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/resolve_app.py "${{ steps.req.outputs.query }}" "${{ steps.req.outputs.country }}" > metadata.json || true
+          cat metadata.json
+
+      - name: Configure Apple ID session cookie (optional)
+        shell: bash
+        env:
+          APPLE_COOKIES: ${{ secrets.APPLE_COOKIES }}
+        run: |
+          if [ -n "${APPLE_COOKIES:-}" ]; then
+            printf '%s\n' "$APPLE_COOKIES" > apple-cookies.txt
+            echo "Apple session cookie configured"
+          else
+            echo "No APPLE_COOKIES secret; direct URL or local IPA required"
+          fi
+
+      - name: Fetch IPA
+        id: fetch
+        shell: bash
+        run: |
+          set +e
+          IPA_URL="${{ steps.req.outputs.ipa_url }}"
+          if [ -n "$IPA_URL" ]; then
+            mkdir -p output
+            python3 - <<'PY'
+          import re, json
+          m = json.load(open("metadata.json")) if open("metadata.json").read().strip().startswith("{") else {}
+          name = re.sub(r"[^A-Za-z0-9._-]+", "-", m.get("trackName") or "App").strip("-") or "App"
+          ver = m.get("version") or "1.0"
+          print("output/" + name + "-" + ver + ".ipa")
+          PY
+            TARGET=$(python3 -c '
+          import re, json
+          s=open("metadata.json").read().strip()
+          m=json.loads(s) if s.startswith("{") else {}
+          name=re.sub(r"[^A-Za-z0-9._-]+","-",m.get("trackName") or "App").strip("-") or "App"
+          print("output/"+name+"-"+(m.get("version") or "1.0")+".ipa")
+          ')
+            curl -sS -L --fail --max-time 3600 --retry 2 -A "Mozilla/5.0" -o "$TARGET" "$IPA_URL"
+            python3 scripts/fetch_ipa.py --request request.json --out-dir output --result result.json --local-ipa "$TARGET"
+          else
+            python3 scripts/fetch_ipa.py --request request.json --out-dir output --result result.json --cookie-file apple-cookies.txt
+          fi
+          echo "exit=$?" >> "$GITHUB_STEP_SUMMARY"
+          cat result.json >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Publish Release with IPA
+        if: steps.fetch.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ipa-${{ steps.req.outputs.id }}
+          name: ${{ steps.req.outputs.id }} - App Store IPA
+          files: output/*.ipa
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write final result and commit
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, time
+          rid = os.environ.get("REQ_ID", "")
+          result_path = "result.json"
+          if os.path.exists(result_path):
+              d = json.load(open(result_path, encoding="utf-8"))
+          else:
+              d = {"id": rid, "status": "failed", "error": "Runner 未产出结果"}
+          meta_path = "metadata.json"
+          if os.path.exists(meta_path):
+              s = open(meta_path, encoding="utf-8").read().strip()
+              if s.startswith("{"):
+                  m = json.loads(s)
+                  for k in ("trackId", "appName", "bundleId", "version", "artworkUrl", "sellerName"):
+                      if not d.get(k) and m.get(k):
+                          d[k] = m[k]
+          # Try to locate uploaded release asset URL
+          if d.get("status") == "succeeded":
+              tag = "ipa-" + d["id"]
+              try:
+                  import urllib.request
+                  req = urllib.request.Request(
+                      f"https://api.github.com/repos/{os.environ['REPO']}/releases/tags/{tag}",
+                      headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "dsh"},
+                  )
+                  rel = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+                  for a in rel.get("assets", []):
+                      if a["name"].endswith(".ipa"):
+                          d["releaseUrl"] = a["browser_download_url"]
+                          d["fileName"] = a["name"]
+                          d["size"] = a["size"]
+                          break
+              except Exception as e:
+                  d["error"] = "Release 查询失败: " + str(e)
+          d.setdefault("finishedAt", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+          os.makedirs("ipa-requests/results", exist_ok=True)
+          with open(f"ipa-requests/results/{d['id']}.json", "w", encoding="utf-8") as f:
+              json.dump(d, f, ensure_ascii=False, indent=2)
+          print(json.dumps(d, ensure_ascii=False, indent=2))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ipa-requests/results/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: IPA result ${{ steps.req.outputs.id }}"
+            git push
+          fi
+        env:
+          REQ_ID: ${{ steps.req.outputs.id }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload IPA artifact
+        if: steps.fetch.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa-${{ steps.req.outputs.id }}
+          path: output/*.ipa
+          retention-days: 7

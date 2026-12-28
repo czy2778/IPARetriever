@@ -1,0 +1,121 @@
+name: Build iOS App
+
+on:
+  workflow_dispatch:
+    inputs:
+      team_id:
+        description: 'Apple Developer Team ID (optional)'
+        required: false
+        default: ''
+      signing_method:
+        description: 'Signing method'
+        required: false
+        default: 'ad-hoc'
+        type: choice
+        options:
+          - ad-hoc
+          - development
+          - app-store
+  push:
+    paths:
+      - 'IPARetriever/**'
+      - 'project.yml'
+      - '.github/workflows/build-ios.yml'
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Import signing certificate and provisioning profile
+        if: env.HAS_SIGNING == 'true'
+        env:
+          HAS_SIGNING: ${{ secrets.SIGNING_CERTIFICATE_P12 != '' }}
+          SIGNING_CERTIFICATE_P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+          SIGNING_METHOD: ${{ inputs.signing_method || 'ad-hoc' }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "buildpass" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "buildpass" "$KEYCHAIN"
+          echo "$SIGNING_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$SIGNING_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "buildpass" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$PROVISIONING_PROFILE" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/profile.mobileprovision"
+
+      - name: Build archive
+        env:
+          TEAM_ID: ${{ inputs.team_id || secrets.APPLE_TEAM_ID }}
+          SIGNING_METHOD: ${{ inputs.signing_method || 'ad-hoc' }}
+        run: |
+          set -euo pipefail
+          EXTRA=""
+          if [ -n "${TEAM_ID:-}" ]; then EXTRA="DEVELOPMENT_TEAM=$TEAM_ID"; fi
+          xcodebuild -project IPARetriever.xcodeproj \
+            -scheme IPARetriever \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/IPARetriever.xcarchive" \
+            $EXTRA \
+            archive
+
+      - name: Export IPA
+        env:
+          SIGNING_METHOD: ${{ inputs.signing_method || 'ad-hoc' }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>${SIGNING_METHOD}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>compileBitcode</key><false/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/IPARetriever.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export"
+
+      - name: Rename IPA
+        run: cp "$RUNNER_TEMP/export/"*.ipa IPARetriever.ipa
+
+      - name: Release app IPA
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-build-${{ github.run_number }}
+          name: IPARetriever ${{ github.run_number }}
+          files: IPARetriever.ipa
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPARetriever
+          path: IPARetriever.ipa
+          retention-days: 14
