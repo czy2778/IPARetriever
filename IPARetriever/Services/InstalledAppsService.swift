@@ -95,15 +95,17 @@ final class LocalIPAPacker {
         try fm.removeItem(at: ipaURL)
 
         let coord = NSFileCoordinator()
-        var coordError: NSError?
-        coord.coordinate(writingItemAt: ipaURL, options: .forReplacing, error: &coordError) { outURL in
+        var innerError: NSError?
+        coord.coordinate(writingItemAt: ipaURL, options: .forReplacing, error: &innerError) { outURL in
             try? FileManager.default.removeItem(at: outURL)
             let ok = SSZipArchiveCompat.createZip(at: outURL, from: payload, progress: progress)
-            if !ok { coordError = NSError(domain: "LocalIPAPacker", code: 2,
-                                          userInfo: [NSLocalizedDescriptionKey: "IPA 打包失败"]) }
+            if !ok {
+                innerError = NSError(domain: "LocalIPAPacker", code: 2,
+                                     userInfo: [NSLocalizedDescriptionKey: "IPA 打包失败"])
+            }
         }
         try fm.removeItem(at: tmp)
-        if let e = coordError { throw e }
+        if let e = innerError { throw e }
         return ipaURL
     }
 }
