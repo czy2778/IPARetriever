@@ -27,10 +27,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: ipa-${{ github.workflow }}-${{ github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   fetch:
     runs-on: macos-14
