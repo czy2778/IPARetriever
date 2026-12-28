@@ -75,6 +75,9 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/IPARetriever.xcarchive" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
             $EXTRA \
             archive
 
@@ -89,7 +92,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>method</key><string>${SIGNING_METHOD}</string>
-            <key>signingStyle</key><string>automatic</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>-</string>
+            <key>teamID</key><string></string>
             <key>stripSwiftSymbols</key><true/>
             <key>compileBitcode</key><false/>
           </dict>
